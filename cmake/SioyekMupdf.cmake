@@ -434,9 +434,34 @@ else()
         # be inspected/debugged by packagers.
         set(_sioyek_mupdf_build_script "${CMAKE_CURRENT_BINARY_DIR}/sioyek_mupdf_build.sh")
         set(_sioyek_mupdf_build_body "")
+        # Invalidate the cached mupdf objects when the mupdf source revision
+        # changes (e.g. the submodule is bumped). mupdf's Makefile includes
+        # every object's previous *.d file (-include $(OBJ:.o=.d)); after a
+        # source rename, a stale .d still names the removed file and make
+        # aborts with "No rule to make target 'source/...'" before it can
+        # regenerate anything. Object files are derived data, so wiping OUT
+        # when the stamped revision differs is safe and avoids that failure.
+        # The git commit is the fast path; for a non-git tarball fall back to
+        # a listing fingerprint (removed/added files are what break make).
+        string(APPEND _sioyek_mupdf_build_body
+            "_sioyek_src='${_sioyek_mupdf_src}'\n"
+            "_sioyek_out='${_sioyek_mupdf_out}'\n"
+            "_sioyek_rev=''\n"
+            "if [ -e \"$_sioyek_src/.git\" ] && command -v git >/dev/null 2>&1; then\n"
+            "    _sioyek_rev=\"$(git -C \"$_sioyek_src\" rev-parse HEAD 2>/dev/null)\"\n"
+            "fi\n"
+            "if [ -z \"$_sioyek_rev\" ]; then\n"
+            "    _sioyek_rev=\"$(cd \"$_sioyek_src\" && find source thirdparty include -type f -print | LC_ALL=C sort | cksum | awk '{print $1 \"-\" $2}')\"\n"
+            "fi\n"
+            "_sioyek_stamp=\"$_sioyek_out/.sioyek-mupdf-source-rev\"\n"
+            "if [ -n \"$_sioyek_rev\" ] && [ \"$(cat \"$_sioyek_stamp\" 2>/dev/null)\" != \"$_sioyek_rev\" ]; then\n"
+            "    rm -rf \"$_sioyek_out\"\n"
+            "fi\n")
         foreach(_d IN LISTS _sioyek_mupdf_mkdirs)
             string(APPEND _sioyek_mupdf_build_body "mkdir -p '${_d}'\n")
         endforeach()
+        string(APPEND _sioyek_mupdf_build_body
+            "if [ -n \"$_sioyek_rev\" ]; then echo \"$_sioyek_rev\" > \"$_sioyek_stamp\"; fi\n")
         string(APPEND _sioyek_mupdf_build_body
             "exec '${SIOYEK_MUPDF_MAKE}' -C '${_sioyek_mupdf_src}' -j${_sioyek_mupdf_jobs} "
             "libs libmupdf-threads "

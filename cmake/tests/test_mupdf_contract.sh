@@ -237,7 +237,7 @@ mkdir -p "${VDIR}/fake_mupdf/include/mupdf" \
 touch "${VDIR}/fake_mupdf/include/mupdf/fitz.h"
 printf 'int x;\n' > "${VDIR}/fake_mupdf/source/fitz/x.c"
 printf 'int y;\n' > "${VDIR}/fake_mupdf/thirdparty/brotli/c/enc/backward_references.c"
-printf 'all:\n\t@true\n' > "${VDIR}/fake_mupdf/Makefile"
+printf 'all libs libmupdf-threads:\n\t@true\n' > "${VDIR}/fake_mupdf/Makefile"
 
 sed 's#${CMAKE_CURRENT_SOURCE_DIR}/mupdf#${CMAKE_CURRENT_SOURCE_DIR}/fake_mupdf#g; s#${CMAKE_CURRENT_SOURCE_DIR}/mupdf/include#${CMAKE_CURRENT_SOURCE_DIR}/fake_mupdf/include#g' \
     "${MODULE_DIR}/SioyekMupdf.cmake" > "${VDIR}/mod/SioyekMupdf.cmake"
@@ -268,6 +268,30 @@ if [[ -f "${SCRIPT}" ]]; then
         ok "build script invokes make for 'libs libmupdf-threads'"
     else
         bad "build script does not invoke make correctly"
+    fi
+    # Stale-object guard: a mupdf source update that renames or removes a file
+    # leaves old *.d dependencies in mupdf-out, which mupdf's Makefile includes
+    # via -include. The generated script must wipe mupdf-out when the source
+    # revision changed and keep it when nothing changed.
+    MOUT="${VDIR}/build/mupdf-out"
+    mkdir -p "${MOUT}"
+    : > "${MOUT}/stale.o"
+    if sh "${SCRIPT}" >/dev/null 2>&1 && [[ ! -e "${MOUT}/stale.o" ]]; then
+        ok "build script clears stale mupdf output on first use"
+    else
+        bad "build script did not clear stale mupdf output on first use"
+    fi
+    : > "${MOUT}/keep.o"
+    if sh "${SCRIPT}" >/dev/null 2>&1 && [[ -e "${MOUT}/keep.o" ]]; then
+        ok "build script keeps cached mupdf output when sources are unchanged"
+    else
+        bad "build script cleared mupdf output although sources were unchanged"
+    fi
+    printf 'int z;\n' > "${VDIR}/fake_mupdf/source/fitz/renamed-or-added.c"
+    if sh "${SCRIPT}" >/dev/null 2>&1 && [[ ! -e "${MOUT}/keep.o" ]]; then
+        ok "build script clears stale mupdf output after a source change"
+    else
+        bad "build script did not clear stale mupdf output after a source change"
     fi
     # The generator's build files must reference the generated script and run it
     # under `cmake -E env` with the make environment cleared.

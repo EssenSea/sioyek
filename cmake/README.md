@@ -422,6 +422,13 @@ No such file or directory
    authoritative and no outer job-server leaks in;
 3. `libs` and `libmupdf-threads` are built in a **single** make invocation
    (they share the third-party object list).
+4. the script fingerprints the mupdf source revision (the submodule HEAD, or a
+   source listing fingerprint for a non-git tree) and **wipes `mupdf-out` when
+   it changes**: mupdf's Makefile includes previous `*.d` files, so after an
+   upstream rename/removal (e.g. `source/fitz/barcode.cpp` → `barcode.c` in
+   mupdf 1.28) a stale dependency would otherwise abort make with
+   `No rule to make target`. With an unchanged revision the cached objects are
+   kept, so normal incremental builds stay incremental.
 
 The generated script is inspectable and is covered by `test_mupdf_contract.sh`.
 
